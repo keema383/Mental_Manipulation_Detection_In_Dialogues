@@ -1,0 +1,28 @@
+# Core ML
+torch>=2.1.0
+transformers>=4.40.0
+trl>=0.8.0
+peft>=0.10.0
+bitsandbytes>=0.43.0
+accelerate>=0.28.0
+datasets>=2.18.0
+
+# Data and evaluation
+scikit-learn>=1.4.0
+pandas>=2.0.0
+numpy>=1.26.0
+
+# Figures and reporting
+matplotlib>=3.8.0
+seaborn>=0.13.0
+scipy>=1.12.0
+
+# Utilities
+tqdm>=4.66.0
+sentencepiece>=0.1.99
+protobuf>=4.25.0
+huggingface-hub>=0.22.0
+tokenizers>=0.19.0
+
+# Optional — requires CUDA, install manually if needed:
+# pip install flash-attn --no-build-isolation

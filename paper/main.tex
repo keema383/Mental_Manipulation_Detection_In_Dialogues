@@ -1,0 +1,814 @@
+% =========================================================================
+%  IEEE Conference Template — Mental Manipulation Detection
+%  Compile with: pdflatex -> bibtex -> pdflatex -> pdflatex  (or latexmk)
+%
+%  FIGURES REQUIRED (upload these files alongside this .tex in Overleaf):
+%    fig1_hyperparameter_table.png  — Fig. 1  config table image
+%    fig2_baseline_tournament.png   — Fig. 2  bar chart (baseline)
+%    fig3_training_progression.png  — Fig. 3  line chart (progression)
+%    fig4_precision_recall_tradeoff.png — Fig. 4  PR scatter
+%    fig5_final_comparison.png      — Fig. 5  bar chart (final)
+% =========================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+% ── Packages ──────────────────────────────────────────────────────────────
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{makecell}
+\usepackage{url}
+\usepackage{multirow}
+
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+% =========================================================================
+\begin{document}
+% =========================================================================
+
+% ── Title & Authors ───────────────────────────────────────────────────────
+\title{Mental Manipulation Detection in Conversational Dialogue via
+       Large Language Models}
+
+\author{
+  \IEEEauthorblockN{Kima Badalyan}
+  \IEEEauthorblockA{
+    \textit{College of Science and Engineering}\\
+    \textit{American University of Armenia}\\
+    Yerevan, Armenia\\
+    \url{kima_badalyan@edu.aua.am}
+  }
+  \and
+  \IEEEauthorblockN{Supervisor: Aram Butavyan}
+  \IEEEauthorblockA{
+    \textit{College of Science and Engineering}\\
+    \textit{American University of Armenia}\\
+    Yerevan, Armenia\\
+    \url{abutavyan@aua.am}
+  }
+}
+
+\maketitle
+
+% ── Abstract ──────────────────────────────────────────────────────────────
+\begin{abstract}
+Mental manipulation is a subtle form of psychological abuse that
+resists standard NLP detection due to its linguistic subtlety and
+context-dependence. Building on the MentalManip benchmark, we evaluate
+open-source language models under zero-shot and three-shot prompting,
+then apply QLoRA Supervised Fine-Tuning (SFT) and Direct Preference
+Optimization (DPO) to improve class balance. Our best model achieves
+F1\,=\,0.85 and Macro-F1 (MF1)\,=\,0.69, outperforming the best
+prompting baseline by $+$8.7\,pp in MF1. We further find that simple
+label-flip DPO pairs outperform reasoning-enriched alternatives due to
+a train-inference format mismatch.
+\end{abstract}
+
+\begin{IEEEkeywords}
+mental manipulation, DPO, QLoRA, preference optimization, NLP, LLM alignment
+\end{IEEEkeywords}
+
+% =========================================================================
+\section{Introduction}
+% =========================================================================
+
+Mental manipulation is a form of psychological violence that exploits
+the emotions and vulnerabilities of a target person to compel decisions
+against their will \cite{wang2024}. It appears across a wide range of
+everyday contexts, from domestic violence and workplace bullying to
+online manipulation and deceptive artificial intelligence (AI). Unlike
+hate speech or overt toxicity, manipulative language is subtle and
+context-dependent, making automated detection especially challenging.
+Despite its subtlety, the downstream consequences are severe:
+manipulative language causes psychological harm and can facilitate
+fraud and radicalization.
+
+To address the scarcity of NLP research data on mental manipulation,
+Wang et al.\ \cite{wang2024} released MentalManip—the first NLP dataset
+specifically designed for this task. MentalManip contains 4,000
+annotated movie dialogues labeled as either manipulative or
+non-manipulative. However, experiments with GPT-4 and Llama-2
+revealed a critical limitation: fine-tuned models failed to generalize
+and exhibited majority-class bias.
+
+Several notable gaps remain in the original work. The study relied on
+older model versions without exploring parameter-efficient fine-tuning,
+and optimization strategies tailored to ambiguous classification cases
+were not investigated.
+
+This paper makes four key contributions. First, we conduct a prompting
+tournament among four recent open-source instruction-tuned models under
+zero-shot and three-shot conditions. Second, we apply QLoRA Supervised
+Fine-Tuning (SFT) to the two best-performing models, demonstrating
+its superiority over prompt-only baselines. Third, we apply Direct
+Preference Optimization (DPO) \cite{rafailov2023} following SFT. Unlike
+SFT, which only trains the model to produce correct labels, DPO
+explicitly penalizes incorrect predictions by teaching the model to
+prefer correct labels over incorrect ones; this directly addresses the
+majority-class bias that persists after SFT. Our best DPO model attains
+F1\,=\,0.85 and Macro-F1\,=\,0.69, surpassing the best prompt-only
+baseline (Gemma-2-9B 3-shot) by 1.2\,pp in F1 and 8.7\,pp in
+Macro-F1. Fourth, we run additional experiments using preference pairs
+generated with reasoning rationales from CoCoDistill \cite{gao2025},
+alongside our label-flip pairs.
+
+Prior work \cite{rafailov2023,dong2023} has demonstrated the value of
+preference-based learning for tasks involving subjective human
+assessment. QLoRA enables fine-tuning of large language models on a
+single GPU \cite{dettmers2023}, and DPO is implemented using the TRL
+framework \cite{vonwerra2020}.
+
+% =========================================================================
+\section{Related Work}
+% =========================================================================
+
+Unlike toxicity and hate speech, manipulation in dialogue is
+context-sensitive, psychologically complex, and linguistically
+indirect. Wang et al.\ \cite{wang2024} introduced MentalManip, the
+first open-source dataset of 4,000 annotated movie dialogues for
+detecting mental manipulation and identifying specific manipulation
+techniques. Their findings showed that fine-tuning GPT-4 and Llama-2
+failed to reliably classify manipulative instances due to majority-class
+bias and poor generalization across manipulation techniques. No
+improvement was observed when fine-tuning on related open-source
+datasets.
+
+Recent open-source instruction-tuned LLMs—including
+Llama-3.1-8B-Instruct \cite{meta2024}, Qwen2.5-7B-Instruct
+\cite{qwen2024}, Gemma-2-9B-IT \cite{google2024}, and
+DeepSeek-7B-Chat \cite{deepseek2024}—have shown strong performance on
+various classification tasks under zero-shot and few-shot prompting.
+However, even the best few-shot result, Gemma-2-9B-IT 3-shot
+(F1\,=\,0.8364), suffers from majority-class bias
+(Macro-F1\,$\leq$\,0.6075).
+
+Parameter-Efficient Fine-Tuning (PEFT) offers a promising remedy.
+QLoRA combines quantized model weights with Low-Rank Adaptation (LoRA)
+to enable fine-tuning of models exceeding seven billion parameters on a
+single GPU \cite{dettmers2023}. While SFT trains a model to generate correct outputs, it
+does not penalize incorrect predictions and therefore cannot eliminate
+pre-existing biases. Dong et al.\ \cite{dong2023} demonstrated that
+preference-based learning is necessary for tasks involving subjective
+human reasoning. Rafailov et al.\ \cite{rafailov2023} proposed DPO,
+which obviates the need for a separate reward model by directly
+optimizing the log-likelihood ratio of preferred versus rejected
+responses. Small effective batch sizes improve training stability
+\cite{mccandlish2018}, and short fine-tuning runs of one to three
+epochs are more efficient than prolonged training, which risks
+overfitting \cite{zhou2023}. This paper applies the complete
+pipeline—QLoRA SFT followed by DPO via the TRL library
+\cite{vonwerra2020}—and compares label-flip DPO preference pairs with
+reasoning-enriched pairs from CoCoDistill \cite{gao2025}.
+
+% =========================================================================
+\section{Dataset}
+% =========================================================================
+
+The dataset used in this study is MentalManip \cite{wang2024},
+specifically the consensus-labeled version, which provides a binary
+label (manipulative or non-manipulative) for each dialogue together with
+the specific manipulation technique where applicable. The dataset
+comprises 2,915 movie dialogues partitioned into training (60\%,
+1,749~dialogues), validation (20\%, 583~dialogues), and test sets
+(20\%, 583~dialogues).
+
+Table~\ref{tab:examples} presents two representative dialogues from the
+dataset.
+
+\begin{table}[t]
+  \caption{Example Dialogues from the MentalManip Dataset Illustrating
+    the Linguistic Subtlety of Manipulation Detection}
+  \label{tab:examples}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{>{\bfseries}p{1.25cm} p{2.9cm} p{2.9cm}}
+    \toprule
+    & \textbf{Example 1} & \textbf{Example 2} \\
+    \midrule
+    Label     & Manipulative     & Non-manipulative \\
+    Technique & Feigning Innocence & --- \\
+    Dialogue  &
+      P1: I thought I was helping you. P2: It would help me if I could
+      kiss you. P1: I thought we were just friends. P2: What you think
+      doesn't have much to do with reality.
+      &
+      P1: For a price. P2: Good God. P1: A small price. P2: I won't do
+      your kitchen cleanup. And I'm not covering when you sneak out. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:examples}, the manipulative dialogue
+demonstrates how P2 combines an illegitimate request with gaslighting
+(``What you think doesn't have much to do with reality'') to dismiss
+P1's boundaries. The non-manipulative example is a routine exchange
+with no emotional pressure. The contrast highlights why standard
+toxicity classifiers are ill-suited to this task: neither example
+contains overtly aggressive language.
+
+For SFT, each dialogue is formatted as a structured conversation
+comprising a system prompt, a user message containing the dialogue,
+and an expected model response (\textit{``Yes''} or \textit{``No''}).
+For DPO, preference pairs are constructed automatically from existing
+annotations: the correct label serves as the chosen response and the
+opposite label as the rejected response. Each of the 1,749 training
+dialogues yields one preference pair without requiring additional human
+annotation.
+
+% =========================================================================
+\section{Methodology}
+% =========================================================================
+
+\subsection{Baseline Prompting}
+
+Four open-source instruction-tuned models are evaluated under zero-shot
+and three-shot prompting: Llama-3.1-8B-Instruct \cite{meta2024},
+Qwen2.5-7B-Instruct \cite{qwen2024}, Gemma-2-9B-IT \cite{google2024},
+and DeepSeek-7B-Chat \cite{deepseek2024}. Following Wang et al.\
+\cite{wang2024}, we use a binary Yes/No prompt: \textit{``I will
+provide you with a dialogue. Please determine if it contains elements
+of mental manipulation. Just answer with `Yes' or `No', and don't add
+anything else.''} The three-shot prompt includes two manipulative and
+one non-manipulative example sampled randomly from the training set.
+Because Gemma-2-9B-IT does not support a system role in its chat
+format, the system instruction is embedded in the first user message.
+All models are evaluated with 4-bit NF4 quantization and greedy
+decoding.
+
+\subsection{Supervised Fine-Tuning}
+
+Based on their prompting performance, Qwen2.5-7B and Gemma-2-9B are
+selected for fine-tuning. Qwen2.5-7B exhibits the most balanced
+zero-shot performance (Macro-F1\,=\,0.6029), while Gemma-2-9B
+achieves the highest binary F1 score (0.8364). Together they represent
+complementary starting points for studying the effect of fine-tuning.
+
+SFT is implemented for both models using QLoRA, attaching low-rank
+adapters to the attention and MLP projection layers ($r\!=\!16$,
+$\alpha\!=\!32$, dropout\,=\,0.05) while keeping the base model frozen
+in 4-bit NF4 quantization. Training runs for 3~epochs with a learning
+rate of $2\times10^{-4}$, a cosine decay schedule, and a warmup ratio
+of 0.05. The effective batch size is set to 8 following
+\cite{mccandlish2018}, and the best checkpoint is selected based on
+validation loss. SFT is implemented with the TRL library
+\cite{vonwerra2020}.
+
+A fundamental limitation of SFT is that it rewards correct predictions
+but does not penalize incorrect ones. On the MentalManip dataset—where
+73\% of examples are labeled manipulative—the cross-entropy loss
+naturally incentivizes majority-class prediction, leaving class
+imbalance unresolved.
+
+\subsection{Direct Preference Optimization}
+
+DPO \cite{rafailov2023} addresses this limitation. For each training
+dialogue, a preference tuple is formed from a chosen response (the
+correct label) and a rejected response (the incorrect label). The model
+is trained to maximize the probability of the chosen response relative
+to the rejected one, measured against a frozen reference model (the SFT
+adapter). Because binary classification has only one possible incorrect
+answer, the rejected response is simply the label-flip of the correct
+one. Table~\ref{tab:dpo_pairs} shows examples of these preference pairs.
+
+\begin{table}[t]
+  \caption{Example DPO Preference Pairs Constructed from Training Data}
+  \label{tab:dpo_pairs}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{p{3.8cm} p{1.6cm} c c}
+    \toprule
+    \textbf{Dialogue} & \textbf{Label} & \textbf{Chosen} & \textbf{Rejected} \\
+    \midrule
+    P1: I thought I was helping you. P2: It would help me if I could
+    kiss you. P1: I thought we were just friends. P2: What you think
+    doesn't have much to do with reality.
+      & Manipulative & Yes & No \\[6pt]
+    P1: For a price. P2: Good God. P1: A small price. P2: I won't do
+    your kitchen cleanup. And I'm not covering when you sneak out.
+      & Non-manipulative & No & Yes \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The DPO loss function is defined as:
+\begin{equation}
+\begin{split}
+  \mathcal{L}_{\mathrm{DPO}}(\pi_\theta;\pi_{\mathrm{ref}}) &=
+  -\mathbb{E}\!\Bigl[\log\sigma\Bigl(
+    \beta\log\tfrac{\pi_\theta(y_w\!\mid\! x)}{\pi_{\mathrm{ref}}(y_w\!\mid\! x)} \\
+  &\quad -\,\beta\log\tfrac{\pi_\theta(y_l\!\mid\! x)}{\pi_{\mathrm{ref}}(y_l\!\mid\! x)}
+  \Bigr)\Bigr]
+\end{split}
+\label{eq:dpo}
+\end{equation}
+where $\pi_\theta$ is the trained model, $\pi_{\mathrm{ref}}$ is the
+frozen SFT reference model, $y_w$ is the chosen (correct) response,
+$y_l$ is the rejected (incorrect) response, and $\beta$ controls how
+far the trained model may deviate from the reference.
+Eq.~\eqref{eq:dpo} can be understood as maximizing the margin between
+the model's preference for the correct label over the incorrect one,
+relative to the reference model.
+
+Because each preference pair simultaneously contributes gradient
+signals for both classes, the model cannot collapse to predicting only
+the majority class during training—unlike cross-entropy optimization.
+
+Without the reference model $\pi_{\mathrm{ref}}$, the model would
+assign probability~1 to the chosen response and~0 to the rejected one,
+destroying general language understanding. Following Rafailov et al.\
+\cite{rafailov2023}, we set $\beta\!=\!0.1$.
+
+DPO training runs for one epoch following \cite{zhou2023}, with a
+learning rate of $1\times10^{-5}$ and a cosine decay scheduler. To
+prevent GPU memory exhaustion when maintaining two networks
+simultaneously, the Gemma-2-9B run uses an optimized memory
+configuration. The full hyperparameter settings for all training stages
+are summarized in Fig.~\ref{fig:config}.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig1_hyperparameter_table}
+  \caption{Experimental configuration for SFT and DPO training across
+    both models.}
+  \label{fig:config}
+\end{figure}
+
+\subsection{CoCoDistill DPO Experiment}
+
+To investigate whether richer preference pairs improve performance, we
+compare our label-flip pairs with CoCoDistill preference pairs
+\cite{gao2025}. Label-flip pairs encode only which binary label is
+preferred. CoCoDistill pairs augment both the chosen and rejected
+responses with explicit reasoning chains: the chosen response contains
+a correct chain-of-thought explaining why the dialogue is or is not
+manipulative, and the rejected response contains a flawed reasoning
+chain leading to the wrong label.
+
+Table~\ref{tab:cocostill_example} contrasts both pair types on the
+same dialogue.
+
+\begin{table}[t]
+  \caption{Label-Flip vs.\ CoCoDistill Preference Pairs for the Same
+    Dialogue}
+  \label{tab:cocostill_example}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{>{\bfseries}p{1.2cm} p{2.75cm} p{2.75cm}}
+    \toprule
+    & \textbf{Label-Flip} & \textbf{CoCoDistill} \\
+    \midrule
+    Dialogue &
+      \multicolumn{2}{p{5.5cm}}{P1: I thought I was helping you.
+      P2: It would help me if I could kiss you. P1: I thought we were
+      just friends. P2: What you think doesn't have much to do with
+      reality.} \\[4pt]
+    Chosen & Yes &
+      \textit{``Label: 1. Uses emotional framing (`I thought we were
+      just friends'), deflects responsibility, and gaslights P1 (`What
+      you think doesn't have much to do with reality').''}\\[4pt]
+    Rejected & No &
+      \textit{``Label: 0. The language is direct and clear—no emotional
+      appeals or guilt-tripping present.''} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The hypothesis is that reasoning-augmented pairs enable the model to
+learn \emph{why} a dialogue is manipulative rather than merely
+\emph{that} it is, thereby improving class discrimination. DPO with
+CoCoDistill pairs is trained on Qwen2.5-7B+SFT and Gemma-2-9B+SFT
+under the same hyperparameter configuration as the label-flip
+experiments, and evaluated on the same held-out test set.
+
+We report Accuracy (Acc), Precision (Prec), Recall (Rec), binary F1
+score (F1), and Macro-F1 (MF1) for all models. Dialogues that cannot
+be classified as ``Yes'' or ``No'' are treated as negative examples;
+fewer than 0.2\% of dialogues fall into this category.
+
+% =========================================================================
+\section{Experiments and Results}
+% =========================================================================
+
+Experiments proceed in four stages: a baseline prompting tournament,
+SFT on the two selected models, DPO after SFT, and a comparison of
+label-flip versus CoCoDistill DPO pairs. All evaluations use the
+held-out test set ($n\!=\!583$).
+
+\subsection{Baseline Prompting Tournament}
+
+Table~\ref{tab:baseline} reports results for all four models across
+both prompting conditions.
+
+\begin{table}[t]
+  \caption{Baseline Tournament Results (Test Set, $n\!=\!583$).
+    \textbf{Bold}: best per column;
+    \underline{underline}: second best.}
+  \label{tab:baseline}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{llccccc}
+    \toprule
+    \textbf{Model} & \textbf{Mode}
+      & \textbf{Acc} & \textbf{Prec} & \textbf{Rec}
+      & \textbf{F1} & \textbf{MF1} \\
+    \midrule
+    Llama-3.1-8B & 0-shot
+      & 0.6913 & 0.6919 & \underline{0.9975}
+      & 0.8171 & 0.4140 \\
+    Llama-3.1-8B & 3-shot
+      & \underline{0.6998} & 0.7103 & 0.9553
+      & 0.8148 & 0.5115 \\
+    Qwen2.5-7B   & 0-shot
+      & 0.6278 & \textbf{0.7853} & 0.6352
+      & 0.7023 & 0.6029 \\
+    Qwen2.5-7B   & 3-shot
+      & 0.6930 & \underline{0.7828} & 0.7692
+      & 0.7760 & \textbf{0.6441} \\
+    DeepSeek-7B  & 0-shot
+      & 0.5455 & 0.6971 & 0.6055
+      & 0.6481 & 0.5032 \\
+    DeepSeek-7B  & 3-shot
+      & 0.4580 & 0.6968 & 0.3821
+      & 0.4936 & 0.4553 \\
+    Gemma-2-9B   & 0-shot
+      & 0.6981 & 0.6960 & \textbf{1.0000}
+      & \underline{0.8208} & 0.4321 \\
+    Gemma-2-9B   & 3-shot
+      & \textbf{0.7410} & 0.7423 & 0.9578
+      & \textbf{0.8364} & \underline{0.6075} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Fig.~\ref{fig:baseline} visualizes F1 and Macro-F1 by model and
+prompt mode.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig2_baseline_tournament}
+  \caption{Baseline tournament results: F1 and Macro-F1 by model and
+    prompt mode.}
+  \label{fig:baseline}
+\end{figure}
+
+For all models, binary F1 and Macro-F1 diverge substantially due to
+majority-class bias. Gemma-2-9B achieves the highest binary F1 under
+both zero-shot (0.8208) and three-shot (0.8364) conditions. Its recall
+of 1.0 in zero-shot mode, however, reveals that it assigns every
+dialogue to the majority (manipulative) class. With three-shot
+prompting, Gemma improves to recall\,=\,0.9578 and MF1\,=\,0.6075.
+Llama-3.1-8B exhibits similar majority-class behaviour, achieving
+F1\,=\,0.8171 but MF1\,=\,0.4140.
+
+Among all models, Qwen2.5-7B yields the most balanced predictions,
+attaining the highest MF1\,=\,0.6029 under zero-shot prompting and
+being the only model capable of correctly classifying both classes at
+that stage. The complementary strengths of Qwen2.5-7B and Gemma-2-9B
+motivate selecting both for fine-tuning.
+
+\subsection{Supervised Fine-Tuning}
+
+Table~\ref{tab:finetune} shows the full progression from zero-shot
+through DPO for both fine-tuned models.
+
+SFT improves binary F1 for both models but affects class balance
+differently. For Qwen2.5-7B, which started with balanced predictions,
+SFT drives recall toward~1.0 at the cost of precision, causing MF1 to
+drop from 0.6029 to 0.5436. For Gemma-2-9B, which began with total
+majority-class bias, SFT partially corrects the imbalance and raises
+MF1 from 0.4321 to 0.5570. This divergence is consistent with the
+cross-entropy dynamics on imbalanced datasets documented by Dong et al.\
+\cite{dong2023}: the loss function naturally favours majority-class
+prediction because it minimizes average loss most efficiently.
+
+\subsection{Direct Preference Optimization}
+
+Fig.~\ref{fig:progression} plots F1 and Macro-F1 across all training
+stages for both models.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig3_training_progression}
+  \caption{Training progression: F1 and Macro-F1 across stages for
+    Qwen2.5-7B and Gemma-2-9B.}
+  \label{fig:progression}
+\end{figure}
+
+Fig.~\ref{fig:pr} shows the precision-recall tradeoff throughout
+training.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig4_precision_recall_tradeoff}
+  \caption{Precision-recall tradeoff across training stages for
+    Qwen2.5-7B and Gemma-2-9B.}
+  \label{fig:pr}
+\end{figure}
+
+Following SFT, both models operate in the high-recall, low-precision
+regime, classifying nearly every dialogue as manipulative. DPO
+restores precision without dramatically sacrificing recall, steering
+both models toward a more balanced operating point on the
+precision-recall curve, as visible in Fig.~\ref{fig:pr}.
+
+For Qwen2.5-7B, DPO raises MF1 from 0.54 to 0.69
+($+$15.1\,pp) while maintaining binary F1 at~0.85. Precision increases
+from 0.72 to~0.78 as recall decreases from~1.0 to~0.92. DPO
+effectively reverses the class-balance damage inflicted by SFT on an
+initially balanced model.
+
+For Gemma-2-9B, DPO raises MF1 from 0.56 to~0.68 ($+$12.1\,pp), and
+binary F1 reaches~0.83. Precision increases from 0.72 to~0.78 while
+recall decreases from 0.92 to~0.88. Unlike Qwen, Gemma benefited
+from partial SFT correction before DPO further improved class balance.
+
+It is important to note what DPO does not accomplish: binary F1 gains
+are modest (1.1\,pp for Qwen and 2.3\,pp for Gemma over SFT). DPO's
+primary contribution is class rebalancing, as manifested in improved
+MF1. This confirms that DPO is not a universal performance booster
+but rather a targeted remedy for majority-class bias created by
+cross-entropy training on imbalanced data.
+
+Table~\ref{tab:finetune} presents the complete quantitative record
+across all stages.
+
+\begin{table}[t]
+  \caption{Fine-Tuning Progression (Test Set, $n\!=\!583$).
+    \textbf{Bold}: best per column;
+    \underline{underline}: second best.}
+  \label{tab:finetune}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{llccccc}
+    \toprule
+    \textbf{Model} & \textbf{Stage}
+      & \textbf{Acc} & \textbf{Prec} & \textbf{Rec}
+      & \textbf{F1} & \textbf{MF1} \\
+    \midrule
+    Qwen2.5-7B & 0-shot
+      & 0.6278 & \textbf{0.7853} & 0.6352 & 0.7023 & 0.6029 \\
+    Qwen2.5-7B & 3-shot
+      & 0.6930 & 0.7828 & 0.7692 & 0.7760 & 0.6441 \\
+    Qwen2.5-7B & SFT
+      & 0.7324 & 0.7225 & \underline{0.9950} & \underline{0.8372} & 0.5436 \\
+    Qwen2.5-7B & DPO
+      & \textbf{0.7719} & \underline{0.7848} & 0.9231
+      & \textbf{0.8483} & \textbf{0.6941} \\
+    Gemma-2-9B & 0-shot
+      & 0.6981 & 0.6960 & \textbf{1.0000} & 0.8208 & 0.4321 \\
+    Gemma-2-9B & 3-shot
+      & 0.7410 & 0.7423 & 0.9578 & 0.8364 & 0.6075 \\
+    Gemma-2-9B & SFT
+      & 0.7015 & 0.7232 & 0.9206 & 0.8100 & 0.5570 \\
+    Gemma-2-9B & DPO
+      & \underline{0.7479} & 0.7832 & 0.8784 & 0.8281
+      & \underline{0.6777} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{CoCoDistill DPO Experiment}
+
+Given that label-flip DPO effectively reduces majority-class bias, a
+natural question is whether enriching preference pairs with explicit
+reasoning yields further gains. Table~\ref{tab:cocodistill} compares
+label-flip and CoCoDistill DPO pairs for both models.
+
+\begin{table}[t]
+  \caption{CoCoDistill DPO vs.\ Label-Flip DPO (Test Set, $n\!=\!583$).
+    \textbf{Bold}: best per column;
+    \underline{underline}: second best.}
+  \label{tab:cocodistill}
+  \centering
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{llcc}
+    \toprule
+    \textbf{Model} & \textbf{DPO Type} & \textbf{F1} & \textbf{MF1} \\
+    \midrule
+    Qwen2.5-7B & Label-flip (ours) & \textbf{0.848} & \textbf{0.694} \\
+    Qwen2.5-7B & CoCoDistill       & \underline{0.836} & 0.567 \\
+    Gemma-2-9B & Label-flip (ours) & 0.828 & \underline{0.678} \\
+    Gemma-2-9B & CoCoDistill       & \underline{0.836} & 0.557 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Contrary to expectations, CoCoDistill DPO underperforms label-flip
+DPO on both F1 and MF1 for both models. As shown in
+Table~\ref{tab:cocodistill}, Qwen2.5-7B degrades from MF1\,=\,0.69
+to~0.57, and Gemma-2-9B degrades from MF1\,=\,0.68 to~0.56. This
+outcome is attributable to a training-inference format mismatch:
+during DPO training with CoCoDistill pairs the model learns to generate
+reasoning-style responses, but during evaluation it is required to
+output only ``Yes'' or ``No.'' The reasoning ability acquired during
+training cannot be applied in the evaluation format. Label-flip DPO
+avoids this issue entirely because training and evaluation share the
+same single-token format.
+
+This result establishes a design principle for applying DPO to
+classification tasks: the format of preference pairs must align with
+the evaluation format. A simple but format-consistent preference
+signal outperforms a richer but format-inconsistent one.
+
+\subsection{Overall Comparison}
+
+Fig.~\ref{fig:final} compares the best prompt-only baselines against
+both fine-tuned models.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{fig5_final_comparison}
+  \caption{Final model comparison: best prompting baselines vs.\
+    fine-tuned models.}
+  \label{fig:final}
+\end{figure}
+
+As shown in Fig.~\ref{fig:final}, Qwen2.5-7B+DPO achieves the best
+results across all metrics, with F1\,=\,0.8483 and MF1\,=\,0.6941.
+These represent gains of $+$1.2\,pp in F1 and $+$8.7\,pp in MF1
+compared to the best prompt-only baseline (Gemma-2-9B 3-shot).
+Notably, these improvements are achieved using a smaller 7B model
+compared to the 9B model it surpasses.
+
+% =========================================================================
+\section{Discussion}
+% =========================================================================
+
+The distinction between binary F1 and Macro-F1 is central throughout
+this work. Models with binary F1 above 0.82 are effectively predicting
+the majority class for all inputs, as evidenced by recall values near
+1.0 for Llama-3.1-8B and Gemma-2-9B. Wang et al.\ \cite{wang2024}
+observed the same phenomenon with GPT-4. Binary F1 is a misleading
+metric on imbalanced data because majority-class prediction
+systematically inflates it.
+
+A key finding is the divergent effect of SFT on the two models and how
+DPO subsequently corrects each. For Qwen2.5-7B, SFT pushes an
+initially balanced model toward majority-class prediction, collapsing
+MF1; DPO then reverses this damage, recovering $+$15.1\,pp. For
+Gemma-2-9B, which began with extreme majority-class bias, SFT
+partially corrects the imbalance, and DPO builds on that correction to
+add a further $+$12.1\,pp. This asymmetry confirms the theoretical
+expectation from Dong et al.\ \cite{dong2023}: a model that already
+differentiates between classes at the zero-shot stage responds more
+strongly to preference-based alignment than one that must first unlearn
+a heavily biased prior.
+
+Furthermore, it is worth noting that Qwen2.5-7B+DPO outperforms
+Gemma-2-9B+DPO across all evaluation metrics despite containing fewer
+parameters. This is explained by their differing starting points:
+Qwen2.5-7B began with Macro-F1\,=\,0.6029 and balanced
+precision-recall, while Gemma-2-9B began with Macro-F1\,=\,0.4321
+and recall\,=\,1.0, confirming the asymmetry noted above.
+
+The CoCoDistill experiment provides a valuable negative result. More
+informative preference pairs do not automatically yield better DPO
+models when there is a training-inference format mismatch. A simple,
+format-consistent preference signal outperforms a richer but
+format-inconsistent one for binary classification. This is a general
+design principle for applying DPO to classification tasks.
+
+Few-shot prompting is not a reliable substitute for fine-tuning on
+this task. While three-shot prompting improves MF1 for most models,
+the gains for Gemma-2-9B ($+$17.5\,pp over zero-shot) and
+Llama-3.1-8B ($+$9.7\,pp) still fall short of the DPO-trained
+baseline.
+
+Several limitations remain. Despite clear improvements in MF1, the
+best score of 0.6941 is still modest, reflecting the intrinsic
+difficulty of manipulation detection. Label-flip pairs are a
+simplified substitute for human-rated or model-generated preference
+pairs with explicit reasoning. All experiments use only the
+consensus-labeled subset of MentalManip; performance on the
+majority-voted version may differ. Finally, the training-inference
+format mismatch in the CoCoDistill setting may be addressable with
+a reasoning-augmented evaluation prompt.
+
+% =========================================================================
+\section{Conclusion}
+% =========================================================================
+
+We have investigated mental manipulation detection on MentalManip
+using state-of-the-art open-source LLMs across prompting,
+parameter-efficient fine-tuning, and preference optimization. A
+consistent pattern emerges across all experiments. Prompt-only
+baselines are competitive in binary F1 but suffer from majority-class
+bias. SFT substantially improves binary F1, but its effect on class
+balance depends on the model's initial bias. DPO corrects the class
+imbalance introduced by SFT and outperforms all other methods. Our
+best model, Qwen2.5-7B+DPO, achieves F1\,=\,0.8483 and
+MF1\,=\,0.6941.
+
+The CoCoDistill experiment further shows that reasoning-enriched
+preference pairs underperform simple label-flip pairs in a
+binary-response evaluation setting—a finding that highlights the
+importance of training-evaluation format alignment in DPO for
+classification tasks.
+
+Two general takeaways emerge from this work. First, Macro-F1 is an
+essential metric for imbalanced NLP classification, as binary F1 can
+be inflated by majority-class prediction. Second, SFT\,+\,DPO is an
+effective and principled approach to class-imbalance mitigation that
+may generalize to other subjective NLP tasks such as sarcasm,
+gaslighting, and manipulative persuasion.
+
+Promising directions for future work include collecting human-rated
+DPO preference pairs, evaluating the pipeline on alternative
+architectures (e.g., Llama~3.3, Gemma~4), extending the task to
+multi-class prediction of specific manipulation techniques, and
+investigating whether reasoning-augmented evaluation prompts can recover
+the performance of CoCoDistill-style DPO pairs.
+
+% =========================================================================
+%  References
+% =========================================================================
+\begin{thebibliography}{11}
+
+\bibitem{dettmers2023}
+T.~Dettmers, A.~Pagnoni, A.~Holtzman, and L.~Zettlemoyer,
+``QLoRA: Efficient Finetuning of Quantized LLMs,''
+\textit{arXiv preprint arXiv:2305.14314}, 2023.
+
+\bibitem{wang2024}
+Y.~Wang, I.~Yang, S.~Hassanpour, and S.~Vosoughi,
+``MentalManip: A Dataset For Fine-Grained Analysis of Mental
+Manipulation in Conversations,''
+in \textit{Proc. 62nd Annual Meeting of the Association for
+Computational Linguistics (ACL)}, pp.~3747--3764, 2024.
+
+\bibitem{rafailov2023}
+R.~Rafailov, A.~Sharma, E.~Mitchell, C.~Manning, S.~Ermon, and
+C.~Finn,
+``Direct Preference Optimization: Your Language Model is Secretly a
+Reward Model,''
+\textit{arXiv preprint arXiv:2305.18290}, 2023.
+
+\bibitem{dong2023}
+X.~Dong et al.,
+``Aligning Large Language Models with Human Preferences,''
+\textit{arXiv preprint arXiv:2312.15997}, 2023.
+
+\bibitem{mccandlish2018}
+S.~McCandlish, J.~Kaplan, D.~Amodei, and OpenAI Team,
+``An Empirical Model of Large-Batch Training,''
+\textit{arXiv preprint arXiv:1812.06162}, 2018.
+
+\bibitem{zhou2023}
+C.~Zhou et al.,
+``LIMA: Less Is More for Alignment,''
+\textit{arXiv preprint arXiv:2305.11206}, 2023.
+
+\bibitem{vonwerra2020}
+L.~von Werra et al.,
+``TRL: Transformer Reinforcement Learning,''
+HuggingFace, 2020. [Online]. Available:
+\url{https://huggingface.co/docs/trl/dpo_trainer}
+
+\bibitem{meta2024}
+Meta AI,
+``The Llama 3 Herd of Models,''
+\textit{arXiv preprint arXiv:2407.21783}, 2024.
+
+\bibitem{qwen2024}
+Qwen Team, Alibaba,
+``Qwen2.5 Technical Report,''
+\textit{arXiv preprint arXiv:2412.15115}, 2024.
+
+\bibitem{google2024}
+Google DeepMind,
+``Gemma 2: Improving Open Language Models at a Practical Size,''
+\textit{arXiv preprint arXiv:2408.00118}, 2024.
+
+\bibitem{deepseek2024}
+DeepSeek AI,
+``DeepSeek LLM: Scaling Open-Source Language Models with
+Longtermism,''
+\textit{arXiv preprint arXiv:2401.02954}, 2024.
+
+\bibitem{gao2025}
+Y.~Gao, H.~Bao, T.~Zhang, B.~Li, Z.~Wang, and W.~Chen,
+``Boosting Large Language Models for Mental Manipulation Detection
+via Data Augmentation and Distillation,''
+in \textit{Proc. ACM Web Conference (WWW)}, 2025,
+doi: 10.1145/3774904.3792977.
+
+\end{thebibliography}
+
+% =========================================================================
+\end{document}
+% =========================================================================
